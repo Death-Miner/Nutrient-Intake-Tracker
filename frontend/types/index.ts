@@ -128,12 +128,22 @@ export interface MealEntry {
   food: Food
   meal_type: MealType
   date: string // ISO date string YYYY-MM-DD
-  quantity: number
+  quantity: number // number of servings of `food` (1.5 = one and a half), not a weight
   serving_unit: ServingUnit
   notes?: string
   nutrition: NutritionInfo // pre-calculated for this quantity
   created_at: string
   updated_at: string
+}
+
+// Request body for logging a meal. The server looks the food up and
+// calculates nutrition, so the client sends only what the user chose.
+export interface LogMealInput {
+  food_id: string
+  meal_type: MealType
+  date: string // ISO date string YYYY-MM-DD
+  quantity: number // number of servings
+  notes?: string
 }
 
 // ── Daily Summary ─────────────────────────────────────────────

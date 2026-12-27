@@ -4,27 +4,67 @@
 
 import { simulateDelay } from '@/lib/utils'
 import { MOCK_DELAY_MS } from '@/lib/constants'
-import type { ApiResponse, MealEntry } from '@/types'
+import type { ApiResponse, LogMealInput, MealEntry, NutritionInfo } from '@/types'
+import { MOCK_FOODS } from './fixtures/foods'
 import { MOCK_MEALS } from './fixtures/meals'
+import { MOCK_USER } from './fixtures/users'
+
+/**
+ * Nutrition for `servings` servings of a food, given its per-serving values.
+ * A meal's `quantity` is a serving count (1.5 = one and a half servings),
+ * not a weight, so it multiplies the per-serving values directly.
+ */
+function scaleNutrition(perServing: NutritionInfo, servings: number): NutritionInfo {
+  const toTenth = (value: number) => Math.round(value * servings * 10) / 10
+  return {
+    calories: Math.round(perServing.calories * servings),
+    protein_g: toTenth(perServing.protein_g),
+    carbs_g: toTenth(perServing.carbs_g),
+    fat_g: toTenth(perServing.fat_g),
+    fiber_g: toTenth(perServing.fiber_g),
+    sugar_g: toTenth(perServing.sugar_g),
+    sodium_mg: Math.round(perServing.sodium_mg * servings),
+  }
+}
 
 // Keep an in-memory store that persists across queries in the same session
 let localMeals: MealEntry[] = [...MOCK_MEALS]
 
-export async function mockGetMeals(date: string): Promise<ApiResponse<MealEntry[]>> {
-  await simulateDelay(MOCK_DELAY_MS.normal)
-  const filtered = localMeals.filter((meal) => meal.date === date)
-  return { success: true, data: filtered, error: null }
+/** Current contents of the mock meal store for one day (shared with the daily summary). */
+export function getStoredMeals(date: string): MealEntry[] {
+  return localMeals.filter((meal) => meal.date === date)
 }
 
-export async function mockAddMeal(
-  meal: Omit<MealEntry, 'id' | 'created_at' | 'updated_at'>
-): Promise<ApiResponse<MealEntry>> {
+export async function mockGetMeals(date: string): Promise<ApiResponse<MealEntry[]>> {
   await simulateDelay(MOCK_DELAY_MS.normal)
+  return { success: true, data: getStoredMeals(date), error: null }
+}
+
+export async function mockAddMeal(input: LogMealInput): Promise<ApiResponse<MealEntry>> {
+  await simulateDelay(MOCK_DELAY_MS.normal)
+
+  const food = MOCK_FOODS.find((f) => f.id === input.food_id)
+  if (!food) {
+    return { success: false, data: null, error: { code: 'NOT_FOUND', message: 'Food not found' } }
+  }
+  if (!(input.quantity > 0)) {
+    return {
+      success: false,
+      data: null,
+      error: { code: 'VALIDATION_ERROR', message: 'Quantity must be greater than zero' },
+    }
+  }
+
+  const now = new Date().toISOString()
   const newMeal: MealEntry = {
-    ...meal,
+    ...input,
     id: `meal-mock-${Date.now()}`,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    user_id: MOCK_USER.id,
+    food,
+    serving_unit: food.serving_unit,
+    nutrition: scaleNutrition(food.nutrition, input.quantity),
+    created_at: now,
+    updated_at: now,
   }
   localMeals.push(newMeal)
   return { success: true, data: newMeal, error: null }
@@ -46,21 +86,12 @@ export async function mockUpdateMeal(
   }
 
   const existing = localMeals[index]!
-  const multiplier = quantity / existing.food.serving_size
 
   const updated: MealEntry = {
     ...existing,
     quantity,
     notes,
-    nutrition: {
-      calories: Math.round(existing.food.nutrition.calories * multiplier),
-      protein_g: Math.round(existing.food.nutrition.protein_g * multiplier * 10) / 10,
-      carbs_g: Math.round(existing.food.nutrition.carbs_g * multiplier * 10) / 10,
-      fat_g: Math.round(existing.food.nutrition.fat_g * multiplier * 10) / 10,
-      fiber_g: Math.round((existing.food.nutrition.fiber_g || 0) * multiplier * 10) / 10,
-      sugar_g: Math.round((existing.food.nutrition.sugar_g || 0) * multiplier * 10) / 10,
-      sodium_mg: Math.round((existing.food.nutrition.sodium_mg || 0) * multiplier),
-    },
+    nutrition: scaleNutrition(existing.food.nutrition, quantity),
     updated_at: new Date().toISOString(),
   }
 
