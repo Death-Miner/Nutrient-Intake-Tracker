@@ -1,0 +1,39 @@
+# Local development stack. Not for production: the credentials below are
+# well-known defaults and the database is reachable only from this machine.
+name: nutritrack
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nutritrack
+      POSTGRES_PASSWORD: nutritrack
+      POSTGRES_DB: nutritrack
+    ports:
+      # Loopback only, so the dev database is not exposed to the network.
+      # Host port 5433 by default, to stay clear of a locally installed PostgreSQL.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./backend/docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nutritrack -d nutritrack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      ENVIRONMENT: development
+      # Inside the Compose network the database is reached by service name.
+      DATABASE_URL: postgresql://nutritrack:nutritrack@db:5432/nutritrack
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
